@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { lazy, Suspense, useEffect, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
   createOrder,
@@ -21,6 +21,18 @@ import {
 import { useCommerce } from '../context/CommerceContext'
 import '../interaction.css'
 import '../compare.css'
+
+const Product3DViewer = lazy(() => import('../components/Product3DViewer'))
+
+function supported3DType(category: string, productType: string, name: string): 'laptop' | 'smartphone' | 'sofa' | 'chair' | 'headphones' | null {
+  const text = `${category} ${productType} ${name}`.toLowerCase()
+  if (text.includes('laptop')) return 'laptop'
+  if (text.includes('smartphone') || text.includes('phone')) return 'smartphone'
+  if (text.includes('sofa')) return 'sofa'
+  if (text.includes('office chair') || text.includes('chair')) return 'chair'
+  if (text.includes('headphone') || text.includes('headset')) return 'headphones'
+  return null
+}
 
 export function RoutePage({ title, description, action }: { title: string; description: string; action: string }) {
   const navigate = useNavigate()
@@ -424,6 +436,8 @@ export function ProductDetailsPage() {
   const [reviews, setReviews] = useState<ReviewSummary | null>(null)
   const [reviewText, setReviewText] = useState('')
   const [reviewRating, setReviewRating] = useState(5)
+  const [show3D, setShow3D] = useState(false)
+  const [arMessage, setArMessage] = useState('')
 
   useEffect(() => {
     fetch(apiUrl(`/api/products/slug/${encodeURIComponent(slug)}`))
@@ -507,7 +521,16 @@ export function ProductDetailsPage() {
 
       <div className="detail-layout">
         <div className="detail-image">
-          <img src={product.image} alt={`${product.name} product image`} />
+          {show3D ? (
+            <Suspense fallback={<p className="route-description">Loading 3D viewer...</p>}>
+              {supported3DType(product.category, product.productType || '', product.name) && (
+                <Product3DViewer
+                  type={supported3DType(product.category, product.productType || '', product.name)!}
+                  fallbackImage={product.image}
+                />
+              )}
+            </Suspense>
+          ) : <img src={product.image} alt={`${product.name} product image`} />}
         </div>
 
         <div className="detail-copy">
@@ -529,11 +552,30 @@ export function ProductDetailsPage() {
           </div>
 
           <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+            {supported3DType(product.category, product.productType || '', product.name) && (
+              <button className="secondary-button route-action" type="button" onClick={() => setShow3D((value) => !value)}>
+                {show3D ? 'View product image' : 'View in 3D'}
+              </button>
+            )}
+            {supported3DType(product.category, product.productType || '', product.name) && (
+              <button className="secondary-button route-action" type="button" onClick={async () => {
+                const xr = (navigator as Navigator & { xr?: { isSessionSupported?: (mode: string) => Promise<boolean> } }).xr
+                if (!xr?.isSessionSupported) {
+                  setArMessage('WebXR is unavailable here. Use the 3D viewer or open this page over HTTPS on a compatible mobile device.')
+                  return
+                }
+                const supported = await xr.isSessionSupported('immersive-ar')
+                setArMessage(supported
+                  ? 'Your browser supports immersive AR, but the placement session is not connected yet. Interactive 3D is available now.'
+                  : 'Immersive AR is not supported on this device. Interactive 3D is available instead.')
+              }}>View in your space</button>
+            )}
             <button className="dark-button route-action" disabled={!product.inStock} onClick={() => void addToBag()}>Add to bag <span>↗</span></button>
             <button className="dark-button route-action" onClick={() => void handleToggleWishlist()}>{wishlistSaved ? 'Saved to wishlist' : 'Save to wishlist'} <span>♡</span></button>
           </div>
 
           {message && <p className="route-description detail-message" role="status">{message}</p>}
+          {arMessage && <p className="route-description detail-message" role="status">{arMessage}</p>}
 
           <div className="spec-grid">
             <span>Material<strong>{product.material || 'Not specified'}</strong></span>

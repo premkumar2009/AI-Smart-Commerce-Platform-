@@ -293,6 +293,19 @@ export async function askAiAssistant(query: string): Promise<{ answer: string; p
   return response.json() as Promise<{ answer: string; products: ApiProduct[]; suggestedQueries: string[] }>
 }
 
+export type AgentToolExecution = { toolName: string; status: 'success' | 'error'; summary: string; durationMs: number }
+export type AgentResponse = { conversationId: string; answer: string; products: ApiProduct[]; toolExecutions: AgentToolExecution[]; suggestedQueries: string[] }
+
+export async function runAiAgent(query: string, conversationId?: string): Promise<AgentResponse> {
+  const response = await fetch(apiUrl('/api/ai/agent'), {
+    method: 'POST',
+    headers: { ...getAuthHeaders(true) },
+    body: JSON.stringify({ conversationId: conversationId || null, query }),
+  })
+  if (!response.ok) throw new Error(response.status === 401 ? 'Please log in to use the shopping agent' : 'Shopping agent is unavailable')
+  return response.json() as Promise<AgentResponse>
+}
+
 export async function getAiRecommendations(category: string, query: string, productId?: string, limit = 4): Promise<{ products: ApiProduct[]; explanation: string }> {
   const response = await fetch(apiUrl('/api/ai/recommendations'), {
     method: 'POST',

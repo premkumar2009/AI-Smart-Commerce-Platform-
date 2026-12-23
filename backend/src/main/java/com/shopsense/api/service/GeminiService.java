@@ -7,6 +7,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 import org.springframework.http.MediaType;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
@@ -15,14 +16,20 @@ import java.util.Optional;
 
 @Service
 public class GeminiService {
-    private final RestClient client = RestClient.create();
+    private final RestClient client;
     private final ObjectMapper mapper;
     private final String apiKey;
 
     public GeminiService(ObjectMapper mapper, @Value("${GEMINI_API_KEY:}") String apiKey) {
         this.mapper = mapper;
         this.apiKey = apiKey;
+        SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
+        requestFactory.setConnectTimeout(5000);
+        requestFactory.setReadTimeout(10000);
+        this.client = RestClient.builder().requestFactory(requestFactory).build();
     }
+
+    public record AgentPlan(String toolName, Map<String, Object> arguments) {}
 
     public Optional<SearchCriteria> extractCriteria(String query) {
         if (apiKey == null || apiKey.isBlank()) return Optional.empty();
@@ -54,6 +61,37 @@ public class GeminiService {
                 keywords
             ));
         } catch (Exception ignored) { return Optional.empty(); }
+    }
+
+    public Optional<AgentPlan> planAgentAction(String query) {
+        if (apiKey == null || apiKey.isBlank()) return Optional.empty();
+        try {
+            Map<String, Object> toolDeclarations = Map.of("functionDeclarations", List.of(
+                Map.of("name", "searchProducts", "parameters", Map.of("type", "object", "properties", Map.of("query", Map.of("type", "string")), "required", List.of("query"))),
+                Map.of("name", "compareProducts", "parameters", Map.of("type", "object", "properties", Map.of("productIds", Map.of("type", "array", "items", Map.of("type", "string"))), "required", List.of("productIds"))),
+                Map.of("name", "checkStock", "parameters", Map.of("type", "object", "properties", Map.of("productId", Map.of("type", "string")), "required", List.of("productId"))),
+                Map.of("name", "getCartSummary", "parameters", Map.of("type", "object", "properties", Map.of())),
+                Map.of("name", "addToCart", "parameters", Map.of("type", "object", "properties", Map.of("productId", Map.of("type", "string")), "required", List.of("productId"))),
+                Map.of("name", "addToWishlist", "parameters", Map.of("type", "object", "properties", Map.of("productId", Map.of("type", "string")), "required", List.of("productId")))
+            ));
+            String prompt = "Choose at most one function for this shopping request. Never invent product IDs. Use database-backed tools. Request: " + query;
+            String body = client.post()
+                .uri("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=" + apiKey)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(Map.of("contents", List.of(Map.of("parts", List.of(Map.of("text", prompt)))), "tools", List.of(toolDeclarations)))
+                .retrieve()
+                .body(String.class);
+            if (body == null || body.isBlank()) return Optional.empty();
+            JsonNode root = mapper.readTree(body);
+            JsonNode functionCall = root.at("/candidates/0/content/parts/0/functionCall");
+            if (functionCall.isMissingNode()) return Optional.empty();
+            String name = functionCall.path("name").asText(null);
+            if (name == null) return Optional.empty();
+            Map<String, Object> arguments = mapper.convertValue(functionCall.path("args"), Map.class);
+            return Optional.of(new AgentPlan(name, arguments));
+        } catch (Exception ignored) {
+            return Optional.empty();
+        }
     }
 
     static String sanitizeResponseJson(String value) {

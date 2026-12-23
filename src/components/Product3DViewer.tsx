@@ -1,0 +1,95 @@
+import { Canvas } from '@react-three/fiber'
+import { ContactShadows, OrbitControls } from '@react-three/drei'
+import { useRef, useState } from 'react'
+import type { Group } from 'three'
+
+export type Product3DType = 'laptop' | 'smartphone' | 'sofa' | 'chair' | 'headphones'
+
+function LaptopModel() {
+  return <group position={[0, -0.05, 0]}>
+    <mesh position={[0, -0.38, 0]} castShadow><boxGeometry args={[3.2, 0.12, 2]} /><meshStandardMaterial color="#9aa1a8" metalness={0.55} roughness={0.28} /></mesh>
+    <mesh position={[0, 0.65, -0.82]} rotation={[-0.12, 0, 0]} castShadow><boxGeometry args={[3.2, 1.9, 0.12]} /><meshStandardMaterial color="#737a82" metalness={0.4} roughness={0.3} /></mesh>
+    <mesh position={[0, 0.68, -0.744]} rotation={[-0.12, 0, 0]}><planeGeometry args={[2.85, 1.55]} /><meshStandardMaterial color="#17252d" roughness={0.2} /></mesh>
+  </group>
+}
+
+function SmartphoneModel() {
+  return <group>
+    <mesh castShadow><boxGeometry args={[1.45, 2.8, 0.16]} /><meshStandardMaterial color="#8e959b" metalness={0.5} roughness={0.22} /></mesh>
+    <mesh position={[0, 0, 0.09]}><planeGeometry args={[1.25, 2.58]} /><meshStandardMaterial color="#16252e" roughness={0.15} /></mesh>
+    <mesh position={[-0.42, 1.02, 0.13]}><circleGeometry args={[0.13, 24]} /><meshStandardMaterial color="#20272a" /></mesh>
+  </group>
+}
+
+function SofaModel() {
+  return <group position={[0, -0.2, 0]}>
+    <mesh position={[0, 0.3, 0]} castShadow><boxGeometry args={[3.4, 0.8, 1.35]} /><meshStandardMaterial color="#6b7d72" roughness={0.78} /></mesh>
+    <mesh position={[0, 1.05, -0.58]} castShadow><boxGeometry args={[3.4, 1.5, 0.32]} /><meshStandardMaterial color="#788a7e" roughness={0.82} /></mesh>
+    <mesh position={[-1.55, 0.68, 0]} castShadow><boxGeometry args={[0.32, 1.15, 1.35]} /><meshStandardMaterial color="#607166" roughness={0.82} /></mesh>
+    <mesh position={[1.55, 0.68, 0]} castShadow><boxGeometry args={[0.32, 1.15, 1.35]} /><meshStandardMaterial color="#607166" roughness={0.82} /></mesh>
+  </group>
+}
+
+function ChairModel() {
+  return <group position={[0, -0.2, 0]}>
+    <mesh position={[0, 0.25, 0]} castShadow><boxGeometry args={[1.8, 0.22, 1.8]} /><meshStandardMaterial color="#b68a5e" roughness={0.7} /></mesh>
+    <mesh position={[0, 1.25, -0.72]} castShadow><boxGeometry args={[1.8, 1.8, 0.22]} /><meshStandardMaterial color="#9e7650" roughness={0.72} /></mesh>
+    {[-0.7, 0.7].flatMap((x) => [-0.7, 0.7].map((z) => <mesh key={`${x}-${z}`} position={[x, -0.55, z]} castShadow><cylinderGeometry args={[0.07, 0.09, 1.5, 12]} /><meshStandardMaterial color="#4a3b31" /></mesh>))}
+  </group>
+}
+
+function HeadphonesModel() {
+  return <group>
+    <mesh rotation={[0, 0, 0]} castShadow><torusGeometry args={[1.35, 0.11, 16, 48, Math.PI]} /><meshStandardMaterial color="#292d31" roughness={0.3} /></mesh>
+    {[-1.28, 1.28].map((x) => <group key={x} position={[x, -0.65, 0]}>
+      <mesh castShadow><boxGeometry args={[0.48, 0.95, 0.38]} /><meshStandardMaterial color="#34383d" roughness={0.25} /></mesh>
+      <mesh position={[x < 0 ? 0.17 : -0.17, 0, 0]}><boxGeometry args={[0.12, 0.7, 0.42]} /><meshStandardMaterial color="#202326" /></mesh>
+    </group>)}
+  </group>
+}
+
+function Scene({ type, autoRotate }: { type: Product3DType; autoRotate: boolean }) {
+  const modelRef = useRef<Group>(null)
+  return <>
+    <ambientLight intensity={1.4} />
+    <directionalLight position={[4, 6, 5]} intensity={2.2} castShadow />
+    <group ref={modelRef}>
+      {type === 'laptop' && <LaptopModel />}
+      {type === 'smartphone' && <SmartphoneModel />}
+      {type === 'sofa' && <SofaModel />}
+      {type === 'chair' && <ChairModel />}
+      {type === 'headphones' && <HeadphonesModel />}
+    </group>
+    <ContactShadows position={[0, -1.25, 0]} opacity={0.35} scale={7} blur={2.5} />
+    <OrbitControls makeDefault autoRotate={autoRotate} autoRotateSpeed={1.2} enablePan={false} minDistance={4} maxDistance={9} />
+  </>
+}
+
+function canUseWebGL() {
+  try {
+    const canvas = document.createElement('canvas')
+    return Boolean(canvas.getContext('webgl2') || canvas.getContext('webgl'))
+  } catch {
+    return false
+  }
+}
+
+export default function Product3DViewer({ type, fallbackImage }: { type: Product3DType; fallbackImage: string }) {
+  const [supported] = useState(() => canUseWebGL())
+  const [autoRotate, setAutoRotate] = useState(true)
+  const [cameraReset, setCameraReset] = useState(0)
+
+  if (!supported) {
+    return <div className="three-fallback"><img src={fallbackImage} alt="Product 3D preview unavailable" /><p>Interactive 3D is unavailable in this browser. Showing the catalog image instead.</p></div>
+  }
+
+  return <div className="product-3d-viewer">
+    <Canvas key={cameraReset} shadows camera={{ position: [4.5, 3.2, 5.5], fov: 38 }} dpr={[1, 1.5]}>
+      <Scene type={type} autoRotate={autoRotate} />
+    </Canvas>
+    <div className="three-controls">
+      <button type="button" onClick={() => setAutoRotate((value) => !value)}>{autoRotate ? 'Pause rotation' : 'Start rotation'}</button>
+      <button type="button" onClick={() => setCameraReset((value) => value + 1)}>Reset camera</button>
+    </div>
+  </div>
+}

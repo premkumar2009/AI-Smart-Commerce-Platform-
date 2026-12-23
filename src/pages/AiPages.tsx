@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { askAiAssistant, getAiBudget, mapProduct, searchAi, type Product } from '../services/productService'
+import { getAiBudget, mapProduct, runAiAgent, searchAi, type AgentToolExecution, type Product } from '../services/productService'
 import { useCommerce } from '../context/CommerceContext'
 
 function AiLayout({ eyebrow, title, description, children }: { eyebrow: string; title: string; description: string; children: React.ReactNode }) {
@@ -30,6 +30,8 @@ export function AssistantPage() {
   const [products, setProducts] = useState<Product[]>([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  const [conversationId, setConversationId] = useState<string>()
+  const [toolExecutions, setToolExecutions] = useState<AgentToolExecution[]>([])
 
   const submit = async (event: FormEvent) => {
     event.preventDefault()
@@ -37,15 +39,11 @@ export function AssistantPage() {
     setLoading(true)
     setError('')
     try {
-      const response = await askAiAssistant(query.trim())
-      if (response.products.length) {
-        setAnswer(response.answer)
-        setProducts(response.products.map(mapProduct))
-      } else {
-        const grounded = await searchAi(query.trim())
-        setAnswer(grounded.explanation)
-        setProducts(grounded.products.map(mapProduct))
-      }
+      const response = await runAiAgent(query.trim(), conversationId)
+      setConversationId(response.conversationId)
+      setToolExecutions(response.toolExecutions)
+      setAnswer(response.answer)
+      setProducts(response.products.map(mapProduct))
     } catch {
       try {
         const response = await searchAi(query.trim())
@@ -59,7 +57,15 @@ export function AssistantPage() {
     }
   }
 
-  return <AiLayout eyebrow="Your shopping sidekick" title="Ask ShopSense AI." description="Ask about products, alternatives, budgets, or the right category. Answers stay grounded in the live catalog."><form className="ai-query-form" onSubmit={submit}><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="What are you looking for?" aria-label="Ask ShopSense AI" /><button className="dark-button" type="submit" disabled={loading}>{loading ? 'Thinking...' : 'Ask assistant'} <span>↗</span></button></form>{error && <p className="form-error" role="alert">{error}</p>}{answer && <section className="ai-answer"><p className="eyebrow">ShopSense AI</p><p>{answer}</p></section>}{products.length > 0 && <section><h2>Products mentioned</h2><div className="product-grid">{products.map((product) => <AiProductCard product={product} key={product.id} />)}</div></section>}</AiLayout>
+  const clearConversation = () => {
+    setConversationId(undefined)
+    setAnswer('')
+    setProducts([])
+    setToolExecutions([])
+    setError('')
+  }
+
+  return <AiLayout eyebrow="Your shopping sidekick" title="Ask ShopSense AI." description="Ask about products, alternatives, budgets, or the right category. Answers stay grounded in the live catalog."><form className="ai-query-form" onSubmit={submit}><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="What are you looking for?" aria-label="Ask ShopSense AI" /><button className="dark-button" type="submit" disabled={loading}>{loading ? 'Thinking...' : 'Ask assistant'} <span>↗</span></button>{conversationId && <button type="button" className="secondary-button" onClick={clearConversation}>Clear conversation</button>}</form>{error && <p className="form-error" role="alert">{error}</p>}{answer && <section className="ai-answer"><p className="eyebrow">ShopSense AI</p><p>{answer}</p>{toolExecutions.length > 0 && <ul className="agent-tool-summary" aria-label="Agent tool execution summary">{toolExecutions.map((tool) => <li key={`${tool.toolName}-${tool.durationMs}`}><strong>{tool.toolName}</strong> - {tool.status === 'success' ? 'completed' : 'failed safely'} ({tool.durationMs} ms)</li>)}</ul>}</section>}{products.length > 0 && <section><h2>Products mentioned</h2><div className="product-grid">{products.map((product) => <AiProductCard product={product} key={product.id} />)}</div></section>}</AiLayout>
 }
 
 export function BudgetBuilderPage() {
